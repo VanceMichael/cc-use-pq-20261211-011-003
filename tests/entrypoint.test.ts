@@ -50,6 +50,28 @@ test("trace CLI returns classified failure at the exclusive upper boundary", asy
   });
 });
 
+test("attribution CLI separates two interleaved trials and keeps the stray frame pending", async t => {
+  const folder = await mkdtemp(join(tmpdir(), "span-attr-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = (name: string) => join(folder, name);
+  const make = (await import("./sample.js")).records;
+  const { writeRecord } = await import("../src/wire/records.js");
+  const rowsFor = (id: number) => make().map(row => ({ ...row, run: id }));
+  const parts: Buffer[] = [];
+  rowsFor(19).forEach((row, i) => parts.push(writeRecord(row, i + 1)));
+  rowsFor(22).forEach((row, i) => parts.push(writeRecord(row, i + 1)));
+  parts.push(writeRecord({ kind: "sample", run: 19, probe: 1, at: 10, reading: 77 }, 400));
+  await writeFile(file("shared.bin"), Buffer.concat(parts));
+  await writeFile(file("manifest.json"), JSON.stringify([{ label: "Shared", file: "shared.bin" }]));
+  const cli = (...args: string[]) => exec(process.execPath, ["dist/src/cli.js", ...args]);
+  const out = await cli("attribution", file("manifest.json"));
+  const [result] = JSON.parse(out.stdout);
+  assert.deepEqual(result.runs.map((r: { run: number }) => r.run), [19, 22]);
+  assert.ok(result.runs.every((r: { sealed: boolean }) => r.sealed));
+  assert.deepEqual(result.pending.map((p: { reason: string }) => p.reason), ["outside-sealed-region"]);
+  assert.equal(result.pending[0].frames[0].sequence, 400);
+});
+
 test("file intake forbids absolute references and symlinks leaving the manifest folder", async t => {
   const { file, raw, cli } = await workspace(t);
   await writeFile(file("bad.json"), JSON.stringify([{ label: "Tape", file: file("source.bin") }]));

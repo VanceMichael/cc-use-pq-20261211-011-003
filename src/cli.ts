@@ -9,6 +9,7 @@ import { compare } from "./trials/compare.js";
 import { overlap } from "./trials/overlap.js";
 import { convert } from "./wire/describe.js";
 import { exportCells } from "./trials/export.js";
+import { attribute, ATTRIBUTION_BUDGET } from "./trials/attribution.js";
 
 function number(text: string, name: string, max = 0xffffffff): number {
   const value = Number(text);
@@ -90,6 +91,14 @@ async function transferCommand(args: string[]): Promise<void> {
   }
 }
 
+async function attributionCommand(args: string[]): Promise<void> {
+  if (args.length !== 2 && args.length !== 3) throw new Error("wrong argument count");
+  if (args.some(arg => arg.length === 0)) throw new Error("wrong argument count");
+  const budget = args.length === 3 ? number(args[2], "candidate budget") : ATTRIBUTION_BUDGET;
+  const result = attribute(await loadVolumes(args[1]), budget);
+  output(result);
+}
+
 async function exportCommand(args: string[]): Promise<void> {
   exact(args, 8);
   const [, manifest, id, first, last, areas, kind, cap] = args;
@@ -117,6 +126,8 @@ async function main(args: string[]): Promise<void> {
       return transferCommand(args);
     case "export":
       return exportCommand(args);
+    case "attribution":
+      return attributionCommand(args);
     case "convert": {
       exact(args, 5);
       const input = await lstat(manifest);
@@ -160,7 +171,7 @@ async function main(args: string[]): Promise<void> {
       return;
     }
     default:
-      throw new Error("expected preview, quality, issue, verify, trace, compare, register, triage, export, pack, unpack, convert or overlap");
+      throw new Error("expected preview, quality, issue, verify, trace, compare, register, triage, export, pack, unpack, convert, overlap or attribution");
   }
 }
 

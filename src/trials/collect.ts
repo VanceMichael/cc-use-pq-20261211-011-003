@@ -69,8 +69,11 @@ export function collect(input: readonly Volume[], candidateBudget?: number): Int
     const result = scan(volume.bytes, candidateBudget);
     state.faults = result.faults;
     state.rejectedCandidates = result.rejectedCandidates;
-    const accepted = new Map<number, Occurrence>();
-    const collisions = new Set<number>();
+    // Physical sequence numbers restart per trial, so frames from different
+    // runs may share a sequence. Collisions are only meaningful within one
+    // run; the authenticated payload run disambiguates interleaved trials.
+    const accepted = new Map<string, Occurrence>();
+    const collisions = new Set<string>();
     for (const frame of result.frames) {
       const position: Position = {
         volume: volume.label, sequence: frame.sequence, offset: frame.offset,
@@ -78,19 +81,20 @@ export function collect(input: readonly Volume[], candidateBudget?: number): Int
       };
       try {
         const record = readRecord(frame);
-        const prior = accepted.get(frame.sequence);
+        const key = record.run + ":" + frame.sequence;
+        const prior = accepted.get(key);
         if (!prior) {
-          accepted.set(frame.sequence, { record, position });
+          accepted.set(key, { record, position });
         } else if (prior.position.fingerprint !== frame.fingerprint) {
-          collisions.add(frame.sequence);
+          collisions.add(key);
           issues.push({ volume: volume.label, offset: frame.offset, code: "sequence", detail: String(frame.sequence) });
         }
       } catch (error) {
         issues.push({ volume: volume.label, offset: frame.offset, code: "semantic", detail: (error as Error).message });
       }
     }
-    for (const [sequence, record] of accepted) {
-      if (collisions.has(sequence)) continue;
+    for (const [key, record] of accepted) {
+      if (collisions.has(key)) continue;
       records.push(record);
       state.decoded++;
     }
